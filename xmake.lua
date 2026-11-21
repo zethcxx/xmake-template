@@ -51,6 +51,9 @@ target("main")
 
     add_rules("cxx.headerunit_dirs")
     add_rules("cxx.scanner_norm"   )
+    -- add_rules("cxx.header_impls", {
+    --     impls = { { header = "foo.h", defines = "FOO_IMPLEMENTATION" } }
+    -- })
 
     add_files("src/main.cpp")
 

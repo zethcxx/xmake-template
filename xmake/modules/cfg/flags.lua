@@ -79,19 +79,47 @@ local function is_freestanding(target)
     return get_target_value(target, "freestanding", false)
 end
 
--- Highest C++ standard requested by the target (c++17, c++23, c++26, ...).
--- Used for MSVC STL feature macros: the modules scanner strips `-std=c++*`
--- when preprocessing, so the STL would otherwise fall back to C++14.
-local function cxx_standard(target)
-    local best = 0
-    for _, lang in ipairs(target:get("languages") or {}) do
-        lang = lang:lower()
-        local version = lang:find("latest", 1, true) and 26 or tonumber(lang:match("%d+"))
-        if version and version > best then
-            best = version
+-- The C++ modules fallback scanner strips `-std=c++*` before preprocessing
+-- (otherwise `import <header>;` fails because the BMI does not exist yet).
+-- With the clang/MSVC ABI that also drops clang's built-in `_MSVC_LANG`, so the
+-- STL falls back to C++14 and rejects `std.ixx`.  Instead of translating
+-- `set_languages()` names with a hardcoded table, ask the very same compiler
+-- which value `__cplusplus` has for the target's real `-std`, and mirror it.
+-- This stays correct for c++2c, c++latest, c++29/32, ... without any edits.
+local function compiler_cplusplus(target)
+    local compinst = target:compiler("cxx")
+    if not compinst then
+        return nil
+    end
+
+    -- Reuse only the standard-selecting flags from the real compile line.
+    -- Running the full compflags here would pull in -fmodule-file/-o/etc.
+    local stdflags = {}
+    for _, flag in ipairs(compinst:compflags({target = target, sourcekind = "cxx"}) or {}) do
+        if flag:startswith("-std=") or flag:startswith("-std:") then
+            table.insert(stdflags, flag)
         end
     end
-    return best
+
+    -- Never use "-" here: with an interactive stdin clang would wait forever
+    -- for EOF and `xmake f` would appear to hang.  Use an empty temp file.
+    local empty = os.tmpfile()
+    io.writefile(empty, "")
+
+    -- sandbox os.iorunv raises on failure and returns (stdout, stderr).
+    local outdata = try {
+        function()
+            return os.iorunv(compinst:program(),
+                table.join(stdflags, {"-dM", "-E", "-x", "c++", empty}),
+                {envs = compinst:runenvs()})
+        end
+    }
+    os.rm(empty)
+    if not outdata then
+        return nil
+    end
+
+    return outdata:match("#define%s+__cplusplus%s+(%S+)")
 end
 
 local function add_to(target)
@@ -166,15 +194,16 @@ local function apply_common_flags( target, info )
             "_UNICODE=1",
         })
 
-        -- `_MSVC_LANG` is a compiler-owned macro: redefining it forces us to
-        -- silence -Wmacro-redefined and hardcode a language version.  The STL
-        -- reads these opt-in macros first (`#ifndef _HAS_CXXxx`), so defining
-        -- them from the target's languages is both warning-free and future
-        -- proof (c++26, c++latest, ...).
-        local std = cxx_standard(target)
-        for _, level in ipairs({17, 20, 23, 26}) do
-            if std >= level then
-                f.defines("_HAS_CXX" .. level .. "=1")
+        -- clang already defines `_MSVC_LANG` to match `-std`.  The modules
+        -- fallback scanner removes `-std` while preprocessing, so mirror the
+        -- compiler's own `__cplusplus` into `_MSVC_LANG` and keep it visible
+        -- there.  Emit `-U` and `-D` as adjacent raw flags: xmake places
+        -- target `defines` before `undefines`, which would warn.  No version
+        -- numbers live in this file: they come from the compiler itself.
+        if is_clang(info) then
+            local cplusplus = compiler_cplusplus(target)
+            if cplusplus then
+                f.cxflags({ "-U_MSVC_LANG", "-D_MSVC_LANG=" .. cplusplus })
             end
         end
     end

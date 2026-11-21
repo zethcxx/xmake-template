@@ -16,6 +16,7 @@ $Entries = @(
     "xmake/rules/bundle.lua",
     "xmake/rules/compile_commands.lua",
     "xmake/rules/embed_cxx.lua",
+    "xmake/rules/header_impls.lua",
     "xmake/rules/headerunit_dirs.lua",
     "xmake/rules/payload_extract.lua",
     "xmake/rules/scanner_norm.lua",

@@ -7,6 +7,20 @@
 
 local _patched = {}
 
+local function _apply_defines(target, headerunit)
+    local defines = target:extraconf("rules", "cxx.headerunit_dirs", "headerunit_defines")
+    if not defines then
+        return
+    end
+
+    local selected = defines[path.filename(headerunit.sourcefile)] or
+                     defines[headerunit.sourcefile] or
+                     defines[headerunit.name]
+    if selected then
+        target:fileconfig_add(headerunit.sourcefile, {defines = table.wrap(selected)})
+    end
+end
+
 local function _expose_header_dir(target, headerunit, support)
     local dir = path.directory(headerunit.sourcefile)
     if dir == "." then
@@ -58,6 +72,7 @@ rule("cxx.headerunit_dirs")
         local make_headerunit_job = builder.make_headerunit_job
         builder.make_headerunit_job = function (t, headerunit, ...)
             relocate(t, headerunit)
+            _apply_defines(t, headerunit)
             if is_gcc then
                 _expose_header_dir(t, headerunit, support)
             end
@@ -67,6 +82,7 @@ rule("cxx.headerunit_dirs")
         local make_headerunit_buildcmds = builder.make_headerunit_buildcmds
         builder.make_headerunit_buildcmds = function (t, batchcmds, headerunit, ...)
             relocate(t, headerunit)
+            _apply_defines(t, headerunit)
             if is_gcc then
                 _expose_header_dir(t, headerunit, support)
             end
