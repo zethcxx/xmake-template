@@ -54,14 +54,46 @@ rule("cxx.scanner_norm")
             end
         end
 
+        local find_file = import("lib.detect.find_file")
         if not _support_patched then
             _support_patched = true
-            for _, name in ipairs({"find_angle_header_file", "find_quote_header_file"}) do
-                local orig = support[name]
-                if orig then
-                    support[name] = function (a1, a2)
-                        return orig(a1, normalize(a2))
-                    end
+
+            local orig_angle = support.find_angle_header_file
+            support.find_angle_header_file = function (target, file)
+                file = normalize(file)
+                if not orig_angle then
+                    return
+                end
+
+                -- Prefer the compiler's order: target/package dirs before toolchain dirs.
+                -- Fallback keeps system-only headers working.
+                local dirs = {}
+                table.join2(dirs, target:get("includedirs") or {})
+                table.join2(dirs, target:get("sysincludedirs") or {})
+                for _, dep in ipairs(target:orderdeps()) do
+                    table.join2(dirs, dep:get("includedirs") or {})
+                    table.join2(dirs, dep:get("sysincludedirs") or {})
+                end
+                for _, pkg in ipairs(target:orderpkgs()) do
+                    table.join2(dirs, pkg:get("includedirs") or {})
+                    table.join2(dirs, pkg:get("sysincludedirs") or {})
+                end
+                local impl = support.import_implementation_of(target, "support")
+                if impl then
+                    table.join2(dirs, impl.toolchain_includedirs(target))
+                end
+
+                local found = find_file(file, dirs)
+                if found then
+                    return found
+                end
+                return orig_angle(target, file)
+            end
+
+            local orig_quote = support.find_quote_header_file
+            if orig_quote then
+                support.find_quote_header_file = function (a1, a2)
+                    return orig_quote(a1, normalize(a2))
                 end
             end
         end
