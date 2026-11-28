@@ -61,6 +61,8 @@ The scripts download `xmake.lua`, the complete `xmake/` tree and `src/main.cpp`.
 │   │   ├── actions.lua          # configure / after_build / run hooks
 │   │   ├── embed_gen.lua        # byte-array and embed file generator
 │   │   ├── embed_hex.lua        # hex formatting helper
+│   │   ├── lang/
+│   │   │   └── bundle.lua       # bundle.fetch backend
 │   │   └── cfg/
 │   │       ├── flags.lua        # compiler/linker flag pipeline
 │   │       ├── infobox.lua      # pinfo renderer
@@ -218,7 +220,11 @@ them per target with `add_rules("<name>")`.
 
 ### `vscode.compile_commands`
 
-Generates `.vscode/compile_commands.json` once after configuration.
+Generates `.vscode/compile_commands.json` once after configuration. Generation
+is delegated to xmake's project generator with the clangd LSP profile, so
+module interfaces, header units, package modules and their `-fmodule-file`
+dependencies are included. The file is completed shortly after `xmake f`
+returns.
 
 | Option               | Default   | Description                   |
 | -------------------- | --------- | ----------------------------- |
@@ -471,8 +477,10 @@ target("app")
 
 ### `bundle.fetch`
 
-Downloads and extracts a release bundle when any required file is missing.
-It is a thin, validated wrapper around `lang.bundle`.
+Downloads and extracts a release bundle when its required files are missing.
+The rule validates entries and the bundled `xmake/modules/lang/bundle.lua`
+performs downloads, checksum verification, archive extraction, path stripping,
+member filtering, and GitHub CLI authentication.
 
 ```lua
 add_rules("bundle.fetch")
@@ -488,14 +496,18 @@ set_values("bundle.entries", bundle.fetch({
 | -------------- | ----------- | ---------- | ---------------------------------------------------------------- |
 | `url`          | string      | yes        | Download URL or local path                                       |
 | `dest`         | string      | yes        | Extraction directory                                             |
-| `check`        | string/list | yes        | Files that must exist; the bundle is fetched when one is missing |
+| `check`        | string/list | yes        | Files that must exist; checked relative to the project or `dest` |
 | `kind`         | string      | no         | `"file"` or `"archive"`; inferred from `url` when omitted        |
-| `strip`        | integer     | no         | Leading path components to strip while extracting                |
-| `only`         | string/list | no         | Extract only these archive members                               |
-| `marker`       | string      | no         | Extra marker file                                                |
+| `strip`        | integer     | no         | Leading path components to strip while extracting archives       |
+| `only`         | string/list | no         | Extract only matching archive members (exact paths or globs)     |
+| `marker`       | string      | no         | Extra marker file, written relative to `dest` after success      |
 | `sha256`       | string      | no         | Expected 64-character hex digest                                 |
-| `auth`         | string      | no         | `"gh"` to authenticate with the GitHub CLI                       |
-| `check_strict` | boolean     | no         | Require every `check` entry (default `false`)                    |
+| `auth`         | string      | no         | `"gh"` to authenticate GitHub URLs with `gh auth token`          |
+| `check_strict` | boolean     | no         | `true` requires every check; `false` accepts any (default)       |
+
+With `check_strict = false`, an entry is skipped when any `check` file or its
+marker already exists. With `check_strict = true`, every `check` file and the
+marker, when present, must exist before the entry is skipped.
 
 `bundle.fetch` accepts one table or a list of tables:
 

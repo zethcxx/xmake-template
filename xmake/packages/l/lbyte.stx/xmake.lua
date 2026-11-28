@@ -9,6 +9,7 @@ package("lbyte.stx")
     add_versions("v0.2.1", "v0.2.1")
     add_versions("v0.3.0", "v0.3.0")
     add_versions("v0.4.0", "v0.4.0")
+    add_versions("v0.5.0", "v0.5.0")
 
     add_configs("use_modules",  { description = "Build C++ modules", default = false, type = "boolean" })
 
